@@ -1,0 +1,28 @@
+import { useEffect, useState } from 'react';
+import { BellRing, Check, Headphones, Laptop, LockKeyhole, Mic, Moon, ShieldCheck, Sun, Volume2 } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { errorMessage } from '../services/api';
+import type { Settings } from '../types';
+import { Button, ErrorBox, Page, PageHeading, SectionTitle, Toggle } from '../components/ui';
+import { useSpeech } from '../hooks/useSpeech';
+
+export default function SettingsPage() {
+  const { settings, updateSettings, notify } = useApp();
+  const [draft, setDraft] = useState<Settings>(settings);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const speech = useSpeech({ onTranscript: () => {}, voiceEnabled: draft.voice_enabled, volume: draft.volume, microphoneId: draft.microphone_id });
+  useEffect(() => setDraft(settings), [settings]);
+  useEffect(() => { void speech.refreshDevices(); }, []);
+  function patch(values: Partial<Settings>) { setDraft(current => ({ ...current, ...values })); }
+  async function save() { setBusy(true); setError(''); try { await updateSettings(draft); notify('Your settings were saved.'); } catch (error) { setError(errorMessage(error)); } finally { setBusy(false); } }
+  return <Page>
+    <PageHeading eyebrow="YOUR SPACE" title="Make practice feel right for you." description="Choose how the app looks, speaks, and handles your interview data." action={<Button busy={busy} onClick={save}><Check size={17}/> Save changes</Button>}/>
+    <ErrorBox error={error}/>
+    <div className="settings-layout"><div className="settings-main">
+      <section className="settings-card card"><SectionTitle title="Appearance" subtitle="Choose a theme that helps you focus."/><div className="theme-grid">{[{ id: 'light', icon: Sun, label: 'Light' }, { id: 'dark', icon: Moon, label: 'Dark' }, { id: 'system', icon: Laptop, label: 'Use my device' }].map(({ id, icon: Icon, label }) => <button key={id} className={draft.theme === id ? 'selected' : ''} onClick={() => patch({ theme: id })}><span><Icon size={21}/></span><strong>{label}</strong>{draft.theme === id && <Check size={17}/>}</button>)}</div></section>
+      <section className="settings-card card"><SectionTitle title="Voice" subtitle="Speech is optional; text input and visible questions are always available."/><Toggle checked={draft.voice_enabled} onChange={value => patch({ voice_enabled: value })} label="Voice responses" description="Read interview questions aloud with your browser’s speech engine."/><label className="range-setting"><span><strong>Voice volume</strong><small>{Math.round(draft.volume * 100)}%</small></span><div><Volume2 size={18}/><input type="range" min="0" max="1" step="0.05" value={draft.volume} onChange={event => patch({ volume: Number(event.target.value) })}/></div></label><label className="select-setting"><span><strong>Microphone</strong><small>Device selection works for recognition only where your browser supports audio-track input.</small></span><select value={draft.microphone_id || 'default'} onChange={event => patch({ microphone_id: event.target.value === 'default' ? '' : event.target.value })}><option value="default">Browser default microphone</option>{speech.devices.filter(device => device.deviceId !== 'default').map((device, index) => <option value={device.deviceId} key={device.deviceId}>{device.label || `Microphone ${index + 1}`}</option>)}</select></label>{!speech.deviceSelectionSupported && draft.microphone_id && <p className="setting-warning">This browser cannot route speech recognition through a selected device. Use the browser default, or desktop Chrome 135 or newer.</p>}<div className="voice-preview"><Button variant="secondary" onClick={() => speech.speaking ? speech.cancel() : speech.speak('Welcome to your practice interview. Take a breath, and answer in your own words.')}><Headphones size={17}/>{speech.speaking ? 'Stop preview' : 'Preview interviewer voice'}</Button><button className="text-button" onClick={() => void speech.refreshDevices()}><Mic size={16}/> Refresh microphones</button></div><ErrorBox error={speech.error}/></section>
+      <section className="settings-card card"><SectionTitle title="Privacy & practice" subtitle="Your choices apply to new sessions."/><Toggle checked={draft.save_transcript} onChange={value => patch({ save_transcript: value })} label="Save answer transcripts" description="When off, raw answer text is held only during the active session and removed when it ends."/><Toggle checked={draft.timed_practice} onChange={value => patch({ timed_practice: value })} label="Timed practice by default" description="Use the duration as a guide. Time never affects your answer-quality score."/><div className="privacy-facts"><p><ShieldCheck size={17}/><span>InterviewMate does not record or store microphone audio.</span></p><p><LockKeyhole size={17}/><span>Feedback evaluates answer content and controllable communication signals only.</span></p><p><BellRing size={17}/><span>No score is presented as a hiring prediction.</span></p></div></section>
+    </div><aside className="settings-aside"><div className="card"><span className="aside-icon"><LockKeyhole size={22}/></span><h2>Your data, your choice</h2><p>Resume text is temporary unless you explicitly save it. You can delete saved resume extractions from the resume page.</p></div><div className="card"><span className="aside-icon"><Headphones size={22}/></span><h2>About browser voice</h2><p>Your browser controls speech recognition and may use its vendor’s online service. Availability and permission behavior vary by browser.</p></div></aside></div>
+  </Page>;
+}
