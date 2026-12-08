@@ -165,6 +165,8 @@ The local question bank (`backend/data/questions.json`) includes **531 authored 
 
 ```text
 InterviewMate-AI/
+├── api/
+│   └── index.py            # Vercel serverless FastAPI entrypoint
 ├── backend/
 │   ├── ai/                 # Evaluation rubrics, LLM provider adapters, hints, follow-ups
 │   ├── api/                # FastAPI routes (auth, interview, resume, settings, progress)
@@ -197,7 +199,9 @@ InterviewMate-AI/
 │   └── start.ps1           # Automated initialization & health-probe script
 ├── .env.example            # Environment template
 ├── .gitignore
+├── requirements.txt        # Root Python dependencies for Vercel
 ├── start.bat               # Windows one-click launcher
+├── vercel.json             # Vercel build & SPA/API rewrite config
 └── README.md
 ```
 
@@ -279,6 +283,18 @@ npm run dev
 
 Visit **[http://127.0.0.1:5173](http://127.0.0.1:5173)** in your browser.  
 Interactive Swagger API documentation is available at **[http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)**.
+
+---
+
+## ☁️ Deploy on Vercel (Frontend + Backend)
+
+This repository is pre-configured to deploy **both** the React/Vite frontend (`frontend/dist`) and the FastAPI backend (`api/index.py`) as a single Vercel project using `vercel.json`:
+
+1. Go to the [Vercel Dashboard](https://vercel.com/new) and import `vishal6387447174-oss/InterviewMate-AI`.
+2. Leave **Root Directory** as `./` (`vercel.json` builds `frontend/` and routes `/api/*` to `api/index.py`).
+3. *(Recommended for persistent accounts & history)* Set a PostgreSQL `DATABASE_URL` (e.g., Neon, Supabase, or Vercel Postgres) in **Project Settings → Environment Variables**. Without `DATABASE_URL`, Vercel falls back to ephemeral `/tmp/interviewmate.db` SQLite storage.
+4. *(Optional)* Add `AI_PROVIDER`, `AI_API_KEY`, and `AI_MODEL` if you want LLM-enriched evaluation instead of the default `offline` rubric.
+5. Click **Deploy**.
 
 ---
 

@@ -5,11 +5,20 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT / ".env")
-DATABASE_URL = os.getenv("DATABASE_URL", f"sqlite:///{(ROOT / 'interviewmate.db').as_posix()}")
+IS_VERCEL = os.getenv("VERCEL") == "1" or bool(os.getenv("VERCEL_ENV"))
+DEFAULT_DB_PATH = Path("/tmp/interviewmate.db") if IS_VERCEL else (ROOT / "interviewmate.db")
+_raw_database_url = (os.getenv("DATABASE_URL") or "").strip() or f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
+if _raw_database_url.startswith("postgres://"):
+    _raw_database_url = _raw_database_url.replace("postgres://", "postgresql://", 1)
+DATABASE_URL = _raw_database_url
 COOKIE_NAME = "interviewmate_session"
-COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true" if IS_VERCEL else "false").lower() == "true"
 SESSION_DAYS = 14
-CORS_ORIGINS = [value.strip() for value in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if value.strip()]
+_default_cors = ["http://localhost:5173", "http://127.0.0.1:5173"]
+for _vercel_host in (os.getenv("VERCEL_URL"), os.getenv("VERCEL_PROJECT_PRODUCTION_URL")):
+    if _vercel_host:
+        _default_cors.append(f"https://{_vercel_host}")
+CORS_ORIGINS = [value.strip() for value in os.getenv("CORS_ORIGINS", ",".join(_default_cors)).split(",") if value.strip()]
 MAX_RESUME_BYTES = 5 * 1024 * 1024
 DEFAULT_SETTINGS = {"theme": "light", "voice_enabled": True, "volume": 0.8, "save_transcript": False, "timed_practice": False, "microphone_id": ""}
 
