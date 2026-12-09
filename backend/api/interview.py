@@ -1,26 +1,26 @@
 import asyncio
 import copy
-import time
-from datetime import timezone
+from datetime import timedelta
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 from backend.api.auth import current_user
 from backend.api.resume import get_resume
 from backend.database.database import get_db
-from backend.database.models import Answer, AnswerFeedback, InterviewSession, PracticeSession, Progress, Question, SavedQuestion, Score, User, uid, utcnow
+from backend.database.models import Answer, AnswerFeedback, InterviewRuntimeState, InterviewSession, PracticeSession, Progress, Question, SavedQuestion, Score, User, as_utc, uid, utcnow
 from backend.database.schemas import AnswerInput, HintInput, InterviewConfig, NotesInput
 from backend.interview.interview_engine import create_questions, evaluate_answer, generate_report, get_hint, make_followup, understand_question
 from backend.interview.question_bank import get_question_bank
 
 router = APIRouter(prefix="/api/interview", tags=["Interviews"])
-MEMORY: dict[str, dict] = {}
 LOCKS: dict[str, asyncio.Lock] = {}
 METRIC_NAMES = ["technical_accuracy", "relevance", "clarity", "structure", "completeness", "communication"]
+RUNTIME_TTL_HOURS = 24
 
 
 def iso(value):
-    return value.replace(tzinfo=timezone.utc).isoformat() if value else None
+    utc_value = as_utc(value)
+    return utc_value.isoformat() if utc_value else None
 
 
 def find_session(session_id, user_id, db):
@@ -30,17 +30,19 @@ def find_session(session_id, user_id, db):
     return row
 
 
-def prune_memory():
-    now = time.time()
-    for key in list(MEMORY):
-        if MEMORY[key]["expires"] < now:
-            del MEMORY[key]
+def prune_runtime_states(db: Session) -> None:
+    db.execute(delete(InterviewRuntimeState).where(InterviewRuntimeState.expires_at <= utcnow()))
 
 
 def state_from_row(row, db):
-    prune_memory()
-    if row.id in MEMORY:
-        return copy.deepcopy(MEMORY[row.id]["state"])
+    prune_runtime_states(db)
+    runtime = db.get(InterviewRuntimeState, row.id)
+    if runtime:
+        expires_at = as_utc(runtime.expires_at)
+        if expires_at and expires_at > utcnow():
+            return copy.deepcopy(runtime.state)
+        db.delete(runtime)
+        db.flush()
     questions = [item.data for item in db.scalars(select(Question).where(Question.session_id == row.id).order_by(Question.position))]
     answers = []
     for answer in db.scalars(select(Answer).where(Answer.session_id == row.id).order_by(Answer.created_at, Answer.attempt)):
@@ -81,7 +83,7 @@ def safe_state(state):
     return safe
 
 
-def persist_state(row, state, db, new_answer=None):
+def persist_state(row, state, db, new_answer=None, keep_runtime=True):
     row.status = state["status"]
     row.current_index = state["current_index"]
     db.execute(delete(Question).where(Question.session_id == row.id))
@@ -92,8 +94,19 @@ def persist_state(row, state, db, new_answer=None):
         db.add(Answer(id=new_answer["id"], session_id=row.id, question_id=new_answer["question_id"], text=new_answer["text"] if save else None, duration_seconds=new_answer["duration_seconds"], input_mode=new_answer["input_mode"], attempt=new_answer["attempt"], skipped=new_answer["skipped"]))
         db.flush()
         db.add(AnswerFeedback(answer_id=new_answer["id"], data=new_answer["evaluation"] if save else sanitized_evaluation(new_answer["evaluation"])))
+    if keep_runtime:
+        now = utcnow()
+        expires_at = now + timedelta(hours=RUNTIME_TTL_HOURS)
+        runtime = db.get(InterviewRuntimeState, row.id)
+        if runtime:
+            runtime.state = copy.deepcopy(state)
+            runtime.expires_at = expires_at
+            runtime.updated_at = now
+        else:
+            db.add(InterviewRuntimeState(session_id=row.id, state=copy.deepcopy(state), expires_at=expires_at, updated_at=now))
+    else:
+        db.execute(delete(InterviewRuntimeState).where(InterviewRuntimeState.session_id == row.id))
     db.commit()
-    MEMORY[row.id] = {"state": copy.deepcopy(state), "expires": time.time() + 86400}
 
 
 def public_state(state, latest=None):
@@ -242,7 +255,7 @@ async def finish(session_id: str, user: User = Depends(current_user), db: Sessio
         report = complete_report(row, state)
         row.report = complete_report(row, safe_state(state))
         state["report"] = report
-        if report.get("overall_score") is not None:
+        if report.get("overall_score") is not None and not db.get(Score, row.id):
             db.add(Score(session_id=row.id, overall=report["overall_score"], metrics=report.get("metrics", {})))
         for topic, value in report.get("topic_scores", {}).items():
             if isinstance(value, (int, float)):
@@ -251,7 +264,7 @@ async def finish(session_id: str, user: User = Depends(current_user), db: Sessio
         if not state["config"].get("save_transcript") or state["config"].get("_private_resume"):
             for item in state["answers"]:
                 item["text"] = ""
-        persist_state(row, state, db)
+        persist_state(row, state, db, keep_runtime=False)
         return report
 
 
@@ -269,9 +282,13 @@ def notes(session_id: str, payload: NotesInput, user: User = Depends(current_use
     row.notes = payload.notes
     if row.report:
         row.report = {**row.report, "notes": payload.notes}
+    runtime = db.get(InterviewRuntimeState, session_id)
+    if runtime:
+        updated_state = copy.deepcopy(runtime.state)
+        updated_state["notes"] = payload.notes
+        if updated_state.get("report"):
+            updated_state["report"]["notes"] = payload.notes
+        runtime.state = updated_state
+        runtime.updated_at = utcnow()
     db.commit()
-    if session_id in MEMORY:
-        MEMORY[session_id]["state"]["notes"] = payload.notes
-        if MEMORY[session_id]["state"].get("report"):
-            MEMORY[session_id]["state"]["report"]["notes"] = payload.notes
     return {"notes": payload.notes}

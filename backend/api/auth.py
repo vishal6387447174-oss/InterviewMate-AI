@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from backend.config import COOKIE_NAME, COOKIE_SECURE, DEFAULT_SETTINGS, SESSION_DAYS
 from backend.database.database import get_db
-from backend.database.models import AuthSession, Profile, Settings, User, uid, utcnow
+from backend.database.models import AuthSession, Profile, Settings, User, as_utc, uid, utcnow
 from backend.database.schemas import LoginInput, RegisterInput
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
@@ -42,7 +42,8 @@ def public_user(user):
 def current_user(request: Request, db: Session = Depends(get_db)):
     token = request.cookies.get(COOKIE_NAME)
     auth = db.get(AuthSession, token_hash(token)) if token else None
-    if not auth or auth.expires_at.replace(tzinfo=timezone.utc) <= utcnow():
+    expires_at = as_utc(auth.expires_at) if auth else None
+    if not auth or not expires_at or expires_at <= utcnow():
         raise HTTPException(401, "Please sign in to continue.")
     user = db.get(User, auth.user_id)
     if not user:

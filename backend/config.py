@@ -4,13 +4,33 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
+load_dotenv(ROOT / ".env.local")
 load_dotenv(ROOT / ".env")
+
+
+def _normalize_database_url(url: str) -> str:
+    cleaned = url.strip()
+    if cleaned.startswith("postgres://"):
+        return cleaned.replace("postgres://", "postgresql://", 1)
+    return cleaned
+
+
 IS_VERCEL = os.getenv("VERCEL") == "1" or bool(os.getenv("VERCEL_ENV"))
 DEFAULT_DB_PATH = Path("/tmp/interviewmate.db") if IS_VERCEL else (ROOT / "interviewmate.db")
-_raw_database_url = (os.getenv("DATABASE_URL") or "").strip() or f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
-if _raw_database_url.startswith("postgres://"):
-    _raw_database_url = _raw_database_url.replace("postgres://", "postgresql://", 1)
-DATABASE_URL = _raw_database_url
+_raw_database_url = (
+    os.getenv("DATABASE_URL")
+    or os.getenv("DATABASE_URL_POOLED")
+    or os.getenv("POSTGRES_URL")
+    or os.getenv("POSTGRES_PRISMA_URL")
+    or ""
+).strip() or f"sqlite:///{DEFAULT_DB_PATH.as_posix()}"
+DATABASE_URL = _normalize_database_url(_raw_database_url)
+_raw_direct_url = (
+    os.getenv("DATABASE_URL_UNPOOLED")
+    or os.getenv("POSTGRES_URL_NON_POOLING")
+    or DATABASE_URL
+)
+DIRECT_DATABASE_URL = _normalize_database_url(_raw_direct_url)
 COOKIE_NAME = "interviewmate_session"
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true" if IS_VERCEL else "false").lower() == "true"
 SESSION_DAYS = 14

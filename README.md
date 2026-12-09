@@ -292,9 +292,10 @@ This repository is pre-configured to deploy **both** the React/Vite frontend (`f
 
 1. Go to the [Vercel Dashboard](https://vercel.com/new) and import `vishal6387447174-oss/InterviewMate-AI`.
 2. Leave **Root Directory** as `./` (`vercel.json` builds `frontend/` and routes `/api/*` to `api/index.py`).
-3. *(Recommended for persistent accounts & history)* Set a PostgreSQL `DATABASE_URL` (e.g., Neon, Supabase, or Vercel Postgres) in **Project Settings → Environment Variables**. Without `DATABASE_URL`, Vercel falls back to ephemeral `/tmp/interviewmate.db` SQLite storage.
-4. *(Optional)* Add `AI_PROVIDER`, `AI_API_KEY`, and `AI_MODEL` if you want LLM-enriched evaluation instead of the default `offline` rubric.
-5. Click **Deploy**.
+3. *(Recommended for persistent accounts & history)* Install **Neon** (or another PostgreSQL provider) from the Vercel Marketplace and connect it to your project so `DATABASE_URL` / `POSTGRES_URL` is injected automatically. Without a Postgres connection string, Vercel falls back to ephemeral `/tmp/interviewmate.db` SQLite storage.
+4. *(Optional)* Run `python -m backend.database.init_db` locally against `.env.local` (pulled via `vercel env pull .env.local --yes`) to verify table initialization and check `/api/health`.
+5. *(Optional)* Add `AI_PROVIDER`, `AI_API_KEY`, and `AI_MODEL` if you want LLM-enriched evaluation instead of the default `offline` rubric.
+6. Click **Deploy**.
 
 ---
 

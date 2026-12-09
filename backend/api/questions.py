@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from backend.api.auth import current_user
 from backend.database.database import get_db
-from backend.database.models import SavedQuestion, User
+from backend.database.models import SavedQuestion, User, as_utc
 from backend.database.schemas import SaveQuestionInput
 from backend.domain import InterviewQuestion
 
@@ -12,7 +12,7 @@ router = APIRouter(prefix="/api/questions", tags=["Saved questions"])
 
 
 def public(row: SavedQuestion) -> dict:
-    return {"id": row.id, "question": row.question, "collection": row.collection, "created_at": row.created_at.isoformat()}
+    return {"id": row.id, "question": row.question, "collection": row.collection, "created_at": as_utc(row.created_at).isoformat()}
 
 
 @router.get("/saved")

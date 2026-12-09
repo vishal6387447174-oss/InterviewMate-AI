@@ -1,6 +1,8 @@
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 from backend.ai.interviewer import status as ai_status
+from backend.database.database import check_db_connection
 from backend.interview.question_bank import DIFFICULTIES, ROLES, STYLES, TOPICS
 
 router = APIRouter(prefix="/api", tags=["Application"])
@@ -22,5 +24,9 @@ def application_config():
 
 @router.get("/health")
 def health():
-    return {"status": "ok", "ai": ai_status()}
+    db_status = check_db_connection()
+    payload = {"status": "ok" if db_status["status"] == "ok" else "error", "database": db_status, "ai": ai_status()}
+    if db_status["status"] != "ok":
+        return JSONResponse(status_code=503, content=payload)
+    return payload
 

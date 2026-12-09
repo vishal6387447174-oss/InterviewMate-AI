@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 from sqlalchemy import select  # noqa: E402
 
 from backend.database.database import SessionLocal  # noqa: E402
-from backend.database.models import Answer, User  # noqa: E402
+from backend.database.models import Answer, InterviewRuntimeState, User  # noqa: E402
 from backend.main import app  # noqa: E402
 
 
@@ -23,6 +23,9 @@ def register(client: TestClient, email="learner@example.com"):
 
 def test_complete_interview_flow_and_privacy():
     with TestClient(app) as client:
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["database"]["status"] == "ok"
         user = register(client)
         assert client.get("/api/auth/me").json()["user"]["id"] == user["id"]
         with SessionLocal() as db:
@@ -67,6 +70,9 @@ def test_complete_interview_flow_and_privacy():
         if current["current_question"]:
             assert client.post(f"/api/interview/{session_id}/answer", json={"answer": "I would first clarify the requirement, explain the trade-off, test an example, and verify the outcome.", "input_mode": "text"}).status_code == 200
 
+        with SessionLocal() as db:
+            assert db.get(InterviewRuntimeState, session_id) is not None
+
         finished = client.post(f"/api/interview/{session_id}/finish")
         assert finished.status_code == 200, finished.text
         report = finished.json()
@@ -84,6 +90,7 @@ def test_complete_interview_flow_and_privacy():
             answers = list(db.scalars(select(Answer).where(Answer.session_id == session_id)))
             assert answers
             assert all(item.text is None for item in answers)
+            assert db.get(InterviewRuntimeState, session_id) is None
 
 
 def test_auth_isolation_settings_and_invalid_resume():
